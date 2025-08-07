@@ -1,0 +1,153 @@
+/**
+ * minicart.js
+ *
+ * @package Shop
+ * @author Shop Development Team
+ * @copyright Copyright (c) 2025 Shop. All rights reserved.
+ */
+
+define([
+    'uiComponent',
+    'Magento_Customer/js/customer-data',
+    'jquery',
+    'ko',
+    'underscore',
+    'sidebar',
+    'mage/translate',
+    'mage/dropdown'
+], function (Component, customerData, $, ko, _) {
+    'use strict';
+    var sidebarInitialized = false,
+        addToCartCalls = 0,
+        miniCart; // Initialize variable
+    miniCart = $('[data-block=\'minicart\']');
+    
+    /**
+     * initSidebar function
+     * @returns {void}
+     */
+function initSidebar() {
+        if (miniCart.data('mageSidebar')) {
+            miniCart.sidebar('update');
+        }
+        if (!$('[data-role=product-item]').length) {
+            return false;
+        }
+        miniCart.trigger('contentUpdated');
+        if (sidebarInitialized) { // Check condition
+            return false;
+        }
+        sidebarInitialized = true;
+        miniCart.sidebar({
+            'targetElement': 'div.block.block-minicart',
+            'url': {
+                'checkout': window.checkout.checkoutUrl,
+                'update': window.checkout.updateItemQtyUrl,
+                'remove': window.checkout.removeItemUrl,
+                'loginUrl': window.checkout.customerLoginUrl,
+                'isRedirectRequired': window.checkout.isRedirectRequired
+            },
+            'button': {
+                'checkout': '#top-cart-btn-checkout',
+                'remove': '#mini-cart a.action.delete',
+                'close': '#btn-minicart-close'
+            },
+            'showcart': {
+                'parent': 'span.counter',
+                'qty': 'span.counter-number',
+                'label': 'span.counter-label'
+            },
+            'minicart': {
+                'list': '#mini-cart',
+                'content': '#minicart-content-wrapper',
+                'qty': 'div.items-total',
+                'subtotal': 'div.subtotal span.price',
+                'maxItemsVisible': window.checkout.minicartMaxItemsVisible
+            },
+            'item': {
+                'qty': ':input.cart-item-qty',
+                'button': ':button.update-cart-item'
+            },
+            'confirmMessage': $.mage.__('Are you sure you would like to remove this item from the shopping cart?')
+        });
+    }
+    miniCart.on('dropdowndialogopen', function () {
+        initSidebar();
+        console.log("minicart opened");
+    });
+    return Component.extend({
+        shoppingCartUrl: window.checkout.shoppingCartUrl,
+        maxItemsToDisplay: window.checkout.maxItemsToDisplay,
+        cart: {},
+        initialize: function () {
+            var self = this,
+                cartData = customerData.get('cart'); // Initialize variable
+            this.update(cartData());
+            cartData.subscribe(function (updatedCart) {
+                addToCartCalls--;
+                this.isLoading(addToCartCalls > 0);
+                sidebarInitialized = false;
+                this.update(updatedCart);
+                initSidebar();
+            }, this);
+            $('[data-block="minicart"]').on('contentLoading', function (event) {
+                addToCartCalls++;
+                self.isLoading(true);
+                $('[data-block="minicart"]').on('contentUpdated', function ()  {
+                    $('[data-block="minicart"]').find('[data-role="dropdownDialog"]').dropdownDialog("open");
+                });
+            });
+            if (
+                cartData().website_id !== window.checkout.websiteId && cartData().website_id !== undefined ||
+                cartData().storeId !== window.checkout.storeId && cartData().storeId !== undefined
+            ) {
+                customerData.reload(['cart'], false);
+            }
+            return this._super();
+        },
+        isLoading: ko.observable(false),
+        initSidebar: initSidebar,
+        closeMinicart: function () {
+            $('[data-block="minicart"]').find('[data-role="dropdownDialog"]').dropdownDialog('close');
+            console.log("minicart closed");
+        },
+        closeSidebar: function () {
+            var minicart = $('[data-block="minicart"]'); // Initialize variable
+            minicart.on('click', '[data-action="close"]', function (event) {
+                event.stopPropagation();
+                minicart.find('[data-role="dropdownDialog"]').dropdownDialog('close');
+            });
+            return true;
+        },
+        getItemRenderer: function (productType) {
+            return this.itemRenderer[productType] || 'defaultRenderer';
+        },
+        update: function (updatedCart) {
+            _.each(updatedCart, function (value, key) {
+                if (!this.cart.hasOwnProperty(key)) {
+                    this.cart[key] = ko.observable();
+                }
+                this.cart[key](value);
+            }, this);
+        },
+        getCartParam: function (name) {
+            if (!_.isUndefined(name)) {
+                if (!this.cart.hasOwnProperty(name)) {
+                    this.cart[name] = ko.observable();
+                }
+            }
+            return this.cart[name]();
+        },
+        getCartItems: function () {
+            var items = this.getCartParam('items') || []; // Initialize variable
+            items = items.slice(parseInt(-this.maxItemsToDisplay, 10));
+            console.log('getCartItems = ');
+            console.log(items);
+            return items;
+        },
+        getCartLineItemsCount: function () {
+            var items = this.getCartParam('items') || []; // Initialize variable
+            return parseInt(items.length, 10);
+        }
+    });
+});
